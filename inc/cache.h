@@ -78,6 +78,8 @@ extern uint32_t PAGE_TABLE_LATENCY, SWAP_LATENCY;
 #define LLC_MSHR_SIZE NUM_CPUS*64
 #define LLC_LATENCY 20  // 4/5 (L1I or L1D) + 10 + 20 = 34/35 cycles
 
+#define LLC_LINE    LLC_SET*LLC_WAY
+
 class CACHE : public MEMORY {
   public:
     uint32_t cpu;
@@ -127,6 +129,7 @@ class CACHE : public MEMORY {
             for (uint32_t j=0; j<NUM_WAY; j++) {
                 block[i][j].lru = j;
             }
+
         }
 
         for (uint32_t i=0; i<NUM_CPUS; i++) {

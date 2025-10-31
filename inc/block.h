@@ -8,15 +8,20 @@
 // CACHE BLOCK
 class BLOCK {
   public:
-    uint8_t valid,
-            prefetch,
+    bool valid;
+
+    uint8_t prefetch,
             dirty,
             used;
 
     int delta,
         depth,
         signature,
-        confidence;
+        confidence,
+        alloc_time,
+        cnt_hits;
+
+
 
     uint64_t address,
              full_addr,
@@ -30,7 +35,7 @@ class BLOCK {
     uint32_t lru;
 
     BLOCK() {
-        valid = 0;
+        valid = false;
         prefetch = 0;
         dirty = 0;
         used = 0;
@@ -48,6 +53,7 @@ class BLOCK {
         instr_id = 0;
 
         lru = 0;
+
     };
 };
 

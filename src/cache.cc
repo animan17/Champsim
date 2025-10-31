@@ -1,6 +1,10 @@
 #include "cache.h"
 #include "set.h"
 
+// #include <bitset>
+
+extern int llc_remap_table[];
+
 uint64_t l2pf_access = 0;
 
 void CACHE::handle_fill()
@@ -237,6 +241,7 @@ void CACHE::handle_writeback()
         int index = WQ.head;
 
         // access cache
+
         uint32_t set = get_set(WQ.entry[index].address);
         int way = check_hit(&WQ.entry[index]);
         
@@ -482,7 +487,7 @@ void CACHE::handle_writeback()
                     sim_miss[writeback_cpu][WQ.entry[index].type]++;
                     sim_access[writeback_cpu][WQ.entry[index].type]++;
 
-                    fill_cache(set, way, &WQ.entry[index]);
+                    fill_cache(set, way, &WQ.entry[index]);           //replace way
 
                     // mark dirty
                     block[set][way].dirty = 1; 
@@ -535,6 +540,7 @@ void CACHE::handle_read()
             int index = RQ.head;
 
             // access cache
+
             uint32_t set = get_set(RQ.entry[index].address);
             int way = check_hit(&RQ.entry[index]);
             
@@ -1055,7 +1061,13 @@ void CACHE::operate()
 
 uint32_t CACHE::get_set(uint64_t address)
 {
-    return (uint32_t) (address & ((1 << lg2(NUM_SET)) - 1)); 
+    if(cache_type == IS_LLC){
+      int remapped_set = llc_remap_table[(uint32_t) (address & ((1 << lg2(LLC_LINE)) - 1))];
+      return (remapped_set == -1 ? (uint32_t) (address & ((1 << lg2(NUM_SET)) - 1)) : remapped_set); 
+    } else {
+      return (uint32_t) (address & ((1 << lg2(NUM_SET)) - 1));
+    }
+    
 }
 
 uint32_t CACHE::get_way(uint64_t address, uint32_t set)
@@ -1089,8 +1101,19 @@ void CACHE::fill_cache(uint32_t set, uint32_t way, PACKET *packet)
     if (block[set][way].prefetch && (block[set][way].used == 0))
         pf_useless++;
 
-    if (block[set][way].valid == 0)
-        block[set][way].valid = 1;
+    if (block[set][way].valid == false)
+        block[set][way].valid = true;
+
+    if(cache_type == IS_LLC){
+      block[set][way].alloc_time = time(0);             //alloc_time
+      block[set][way].cnt_hits = 1;                     //cnt_hits
+
+      llc_remap_table[(uint32_t) (block[set][way].address & ((1 << lg2(LLC_LINE)) - 1))] = -1;
+
+//      cout << set << " " << way << " fill" << endl;
+    }
+
+
     block[set][way].dirty = 0;
     block[set][way].prefetch = (packet->type == PREFETCH) ? 1 : 0;
     block[set][way].used = 0;
@@ -1110,6 +1133,11 @@ void CACHE::fill_cache(uint32_t set, uint32_t way, PACKET *packet)
     block[set][way].ip = packet->ip;
     block[set][way].cpu = packet->cpu;
     block[set][way].instr_id = packet->instr_id;
+
+    if(cache_type == IS_LLC) llc_remap_table[(uint32_t) (block[set][way].address & ((1 << lg2(LLC_LINE)) - 1))] = -1;
+
+    // cout << "address "<< bitset<64>(block[set][way].address) << "\n";
+    // cout << "full_addr "<< bitset<64>(block[set][way].address)  << "\n";
 
     DP ( if (warmup_complete[packet->cpu]) {
     cout << "[" << NAME << "] " << __func__ << " set: " << set << " way: " << way;
@@ -1131,7 +1159,9 @@ int CACHE::check_hit(PACKET *packet)
 
     // hit
     for (uint32_t way=0; way<NUM_WAY; way++) {
-        if (block[set][way].valid && (block[set][way].tag == packet->address)) {
+        if (block[set][way].valid && (block[set][way].tag == packet->address)) {      //block is cache storage, i.e 2D array, row = way = BLOCK
+//            cout << "HIT"<< endl;
+            if(cache_type == IS_LLC){ /*cout << "HIT1"<< endl;*/ block[set][way].cnt_hits++; /*cout << "HIT2"<< endl;*/ }
 
             match_way = way;
 
@@ -1144,6 +1174,8 @@ int CACHE::check_hit(PACKET *packet)
             break;
         }
     }
+
+    //  cout << "WAY " << match_way << endl;
 
     return match_way;
 }
@@ -1163,7 +1195,7 @@ int CACHE::invalidate_entry(uint64_t inval_addr)
     for (uint32_t way=0; way<NUM_WAY; way++) {
         if (block[set][way].valid && (block[set][way].tag == inval_addr)) {
 
-            block[set][way].valid = 0;
+            block[set][way].valid = false;
 
             match_way = way;
 
